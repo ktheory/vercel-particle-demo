@@ -18,7 +18,7 @@ type Particle = {
 const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "sparkle", label: "Sparkle", hint: "Drag to paint a glowing trail" },
   { id: "fireworks", label: "Fireworks", hint: "Tap or click to launch a burst" },
-  { id: "vortex", label: "Vortex", hint: "Hold down to pull particles into a swirl" },
+  { id: "vortex", label: "Vortex", hint: "Move your pointer to steer the swirl" },
 ];
 
 const MAX_PARTICLES = 4000;
@@ -37,6 +37,8 @@ export default function ParticleCanvas() {
     const particles: Particle[] = [];
     // Active pointers keyed by pointerId, so multi-touch works.
     const pointers = new Map<number, { x: number; y: number; px: number; py: number }>();
+    // Where the vortex swirls. null means the middle of the screen.
+    let vortexCenter: { x: number; y: number } | null = null;
     let hue = 0;
     let raf = 0;
     ctx.lineCap = "round";
@@ -80,6 +82,8 @@ export default function ParticleCanvas() {
       if (modeRef.current === "fireworks") burst(e.clientX, e.clientY);
     };
     const onMove = (e: PointerEvent) => {
+      // The vortex follows the pointer once it has moved over the canvas.
+      vortexCenter = { x: e.clientX, y: e.clientY };
       const p = pointers.get(e.pointerId);
       if (p) {
         p.x = e.clientX;
@@ -120,24 +124,29 @@ export default function ParticleCanvas() {
       // (a semi-transparent fade would leave gray ghosts from 8-bit rounding).
       ctx.clearRect(0, 0, w, h);
 
+      const vortex = vortexCenter ?? { x: w / 2, y: h / 2 };
+
+      // The vortex swirls continuously, no pointer press needed.
+      if (m === "vortex") {
+        for (let i = 0; i < 4; i++) {
+          const a = Math.random() * Math.PI * 2;
+          const r = 150 + Math.random() * 100;
+          spawn({
+            x: vortex.x + Math.cos(a) * r,
+            y: vortex.y + Math.sin(a) * r,
+            vx: 0,
+            vy: 0,
+            life: 120,
+            size: 1 + Math.random() * 2,
+            hue: hue + 180 + Math.random() * 40,
+          });
+        }
+      }
+
       // Emit from held pointers.
       for (const p of pointers.values()) {
         if (m === "sparkle") {
           sparkleAt(p.x, p.y, p.x - p.px, p.y - p.py, 6);
-        } else if (m === "vortex") {
-          for (let i = 0; i < 4; i++) {
-            const a = Math.random() * Math.PI * 2;
-            const r = 150 + Math.random() * 100;
-            spawn({
-              x: p.x + Math.cos(a) * r,
-              y: p.y + Math.sin(a) * r,
-              vx: 0,
-              vy: 0,
-              life: 120,
-              size: 1 + Math.random() * 2,
-              hue: hue + 180 + Math.random() * 40,
-            });
-          }
         }
         p.px = p.x;
         p.py = p.y;
@@ -147,11 +156,10 @@ export default function ParticleCanvas() {
       for (let i = particles.length - 1; i >= 0; i--) {
         const pt = particles[i];
 
-        if (m === "vortex" && pointers.size > 0) {
-          // Pull toward the nearest held pointer with a tangential spin.
-          const target = pointers.values().next().value!;
-          const dx = target.x - pt.x;
-          const dy = target.y - pt.y;
+        if (m === "vortex") {
+          // Pull toward the vortex center with a tangential spin.
+          const dx = vortex.x - pt.x;
+          const dy = vortex.y - pt.y;
           const dist = Math.max(Math.hypot(dx, dy), 10);
           pt.vx += (dx / dist) * 0.35 + (-dy / dist) * 0.5;
           pt.vy += (dy / dist) * 0.35 + (dx / dist) * 0.5;
